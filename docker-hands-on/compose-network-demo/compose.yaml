@@ -1,0 +1,8 @@
+services:
+  container1:
+    image: alpine
+    command: ["sleep", "infinity"]
+
+  container2:
+    image: alpine
+    command: ["sleep", "infinity"]
