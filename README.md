@@ -1,6 +1,6 @@
 # Docker Hands-On Examples
 
-Nine small projects covering Dockerfiles, FastAPI, and Docker Compose. Each project is independent; run commands from its directory.
+Ten small projects covering Dockerfiles, FastAPI, Docker Compose, and Kubernetes. Each project is independent; run commands from its directory.
 
 ## Prerequisites
 
@@ -31,6 +31,7 @@ The MySQL usernames and passwords in these examples are public, training-only va
 | `compose-network-demo` | Service discovery and custom network |
 | `mysql-phpmyadmin` | MySQL and phpMyAdmin |
 | `fastapi-compose` | Build and run FastAPI with Compose |
+| `mysql-kubernetes` | MySQL on Kubernetes with persistent storage |
 
 ## 1. Basic Python Application
 
@@ -211,3 +212,52 @@ docker compose ps
 Visit http://localhost:8000/docs and try `/` and `/employees`. Change the home message in `main.py`, then run `docker compose up -d --build` again to rebuild and recreate the service. Stop it with `docker compose down`. Stop the standalone FastAPI container first if it already occupies port 8000.
 
 `build: .` builds from the local Dockerfile, while `image: fastapi-demo:1.0` names the resulting image. `image` alone can select an existing or pulled image; `build` creates one from build instructions.
+
+## 10. MySQL on Kubernetes
+
+This exercise also requires `kubectl`, a running Kubernetes cluster, and a default StorageClass capable of provisioning a 1 GiB ReadWriteOnce volume. From `docker-hands-on`, run:
+
+```sh
+cd mysql-kubernetes
+kubectl apply -f secret.yaml -f pvc.yaml
+kubectl apply -f mysql.yaml
+kubectl get pods
+kubectl get svc
+kubectl get pvc
+kubectl logs deployment/mysql-deployment
+```
+
+Wait for the claim to be bound and the MySQL logs to report that the server is ready for connections. Then connect and enter the demo password `demo-password`:
+
+```sh
+kubectl exec -it deployment/mysql-deployment -- mysql -u employee_user -p
+```
+
+Run the following SQL in the MySQL client:
+
+```sql
+SHOW DATABASES;
+USE employee_db;
+CREATE TABLE employees (
+	id INT PRIMARY KEY,
+	name VARCHAR(100),
+	salary DECIMAL(10,2)
+);
+INSERT INTO employees VALUES (101, 'Rahul', 75000);
+SELECT * FROM employees;
+```
+
+Exit MySQL, find the actual Pod name, and delete that Pod:
+
+```sh
+kubectl get pods -l app=mysql
+kubectl delete pod YOUR_MYSQL_POD_NAME
+kubectl get pods -l app=mysql
+kubectl logs deployment/mysql-deployment
+```
+
+Once the replacement Pod is running and MySQL reports it is ready, reconnect with the same command and password. Run `USE employee_db; SELECT * FROM employees;` to verify that the row remains on the persistent volume. Run the `CREATE TABLE` and `INSERT` statements only once per initialized database.
+
+The Secret contains public, plaintext training credentials and uses the same password for root and the application user. Never use these credentials in production. MySQL's initialization environment variables apply only to an empty data directory; changing the Secret does not change existing database passwords. The ClusterIP service is accessible within the cluster.
+
+To remove the Deployment, Service, and Secret while keeping the data, run `kubectl delete -f mysql.yaml -f secret.yaml`. To remove the claim as well, run `kubectl delete -f pvc.yaml`; depending on the storage reclaim policy, this can permanently delete the database data. This is a simplified single-instance lab. Production deployments typically use a StatefulSet, a database operator, or a managed database such as AWS RDS.
